@@ -276,6 +276,74 @@ class CLITest < Minitest::Test
     assert_raises(SystemExit) { capture_cli("list") }
   end
 
+  def test_unauthorized_response_explains_how_to_recover_and_drops_credentials
+    stub_api(:get, "/links", status: 401, body: {"error" => "unauthorized"})
+
+    stderr = capture_stderr do
+      assert_raises(SystemExit) { capture_cli("list", "--no-color") }
+    end
+
+    assert_includes stderr, "tinylinks login"
+    refute File.exist?(@creds_file)
+  end
+
+  def test_insufficient_scope_response_names_the_missing_scope
+    stub_api(:get, "/links", status: 403,
+      body: {"error" => "insufficient_scope", "required_scope" => "search"})
+
+    stderr = capture_stderr do
+      assert_raises(SystemExit) { capture_cli("list", "--no-color") }
+    end
+
+    assert_includes stderr, "`search` scope"
+    assert File.exist?(@creds_file)
+  end
+
+  # --- login ---
+
+  def test_login_sends_a_client_name_and_stores_the_token
+    File.delete(@creds_file)
+    stub_api(:post, "/device_authorizations", body: {
+      "device_code" => "dev123",
+      "verification_url" => "https://links.pati.to/device/new?code=dev123",
+      "expires_in" => 600,
+      "interval" => 0
+    })
+    stub_api(:post, "/device_authorizations/token",
+      body: {"token" => "new-token", "expires_at" => "2099-06-25T12:00:00Z", "scopes" => []})
+
+    output = capture_cli("login", "--no-browser")
+
+    assert_includes output, Tinylinks::Auth.client_name
+    assert_includes output, "https://links.pati.to/device/new?code=dev123"
+    assert_includes output, "Login successful!"
+    assert_requested(:post, "#{Tinylinks::API_BASE}/device_authorizations",
+      body: {client_name: Tinylinks::Auth.client_name}.to_json)
+    assert_equal "new-token", JSON.parse(File.read(@creds_file))["token"]
+  end
+
+  def test_login_skips_when_already_logged_in
+    output = capture_cli("login")
+
+    assert_includes output, "Already logged in"
+    assert_not_requested(:post, "#{Tinylinks::API_BASE}/device_authorizations")
+  end
+
+  def test_login_force_reauthenticates_over_existing_credentials
+    stub_api(:post, "/device_authorizations", body: {
+      "device_code" => "dev123",
+      "verification_url" => "https://links.pati.to/device/new?code=dev123",
+      "expires_in" => 600,
+      "interval" => 0
+    })
+    stub_api(:post, "/device_authorizations/token",
+      body: {"token" => "fresh-token", "expires_at" => "2099-06-25T12:00:00Z", "scopes" => []})
+
+    capture_cli("login", "--force", "--no-browser")
+
+    assert_equal "fresh-token", JSON.parse(File.read(@creds_file))["token"]
+  end
+
   private
 
   def capture_cli(*args)

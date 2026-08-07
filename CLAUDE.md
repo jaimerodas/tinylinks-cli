@@ -20,7 +20,7 @@ Ruby 4.0.2 managed via mise (`mise.toml`).
 
 - `lib/tinylinks.rb` — top-level module, version, requires
 - `lib/tinylinks/client.rb` — HTTP client (Net::HTTP wrapper). GET/POST/PATCH with JSON + Bearer auth. Raises `Client::ApiError` on non-2xx responses.
-- `lib/tinylinks/auth.rb` — Device flow OAuth (request code → browser → poll). Stores token in `~/.config/tinylinks/credentials.json`.
+- `lib/tinylinks/auth.rb` — Device flow OAuth (request code → browser → poll). Sends the required `client_name` (`tinylinks CLI (hostname)`) and requests no scopes, which yields a full-access token. Stores it in `~/.config/tinylinks/credentials.json`. Token expiry slides forward server-side on every use, so the stored `expires_at` is never used to decide whether the token is good — a `401` is.
 - `lib/tinylinks/formatter.rb` — Terminal output: link display, lists with pagination, tags, error messages.
 - `lib/tinylinks/cli.rb` — Thor CLI. `invoke_command` override catches `ApiError` for clean error output.
 

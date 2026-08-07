@@ -57,13 +57,24 @@ module Tinylinks
         http.request(request)
       end
 
-      body = JSON.parse(response.body)
+      body = parse_body(response)
 
       unless response.is_a?(Net::HTTPSuccess)
         raise ApiError.new(response.code.to_i, body)
       end
 
       body
+    end
+
+    # Not every response carries JSON: 204s come back empty, and a proxy or a
+    # crashed server can answer an error with HTML.
+    def parse_body(response)
+      raw = response.body.to_s
+      return {} if raw.strip.empty?
+
+      JSON.parse(raw)
+    rescue JSON::ParserError
+      raw
     end
   end
 end

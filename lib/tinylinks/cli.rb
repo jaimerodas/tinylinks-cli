@@ -19,26 +19,27 @@ module Tinylinks
         end
         super
       rescue Client::ApiError => e
-        if e.body.is_a?(Hash) && e.body["errors"]
-          say_error error_formatter.errors(e.body)
-        else
-          say_error error_colorizer.red(e.message)
-        end
-        exit 1
+        handle_api_error(e)
       end
     end
 
     desc "login", "Authenticate with TinyLinks"
+    method_option :force, type: :boolean, default: false, desc: "Authenticate again even if credentials exist"
+    method_option :no_browser, type: :boolean, default: false, desc: "Print the authorization URL instead of opening it"
     def login
       auth = Auth.new
-      if auth.logged_in?
-        say "Already logged in."
+      if auth.logged_in? && !options[:force]
+        say "Already logged in. Use --force to authenticate again."
         return
       end
 
-      say "Starting device authorization..."
+      say "Starting device authorization as #{Auth.client_name}..."
       auth.login do |event, url|
-        if event == :open_browser
+        next unless event == :open_browser
+
+        if options[:no_browser]
+          say "Visit this URL to authorize: #{url}"
+        else
           say "Opening browser for authorization..."
           say "If it doesn't open, visit: #{url}"
           system("open", url)
@@ -144,6 +145,40 @@ module Tinylinks
     end
 
     private
+
+    def handle_api_error(error)
+      body = error.body.is_a?(Hash) ? error.body : {}
+
+      if body["errors"]
+        say_error error_formatter.errors(body)
+      else
+        # A rejected token is a dead token — drop it so `login` doesn't insist
+        # we're already logged in.
+        Auth.new.logout if body["error"] == "unauthorized"
+        say_error error_colorizer.red(api_error_message(error, body))
+      end
+
+      exit 1
+    end
+
+    def api_error_message(error, body)
+      case body["error"]
+      when "unauthorized"
+        "Your credentials are no longer valid. Run `tinylinks login` to sign in again."
+      when "insufficient_scope"
+        scope = body["required_scope"]
+        needs = scope ? " (it needs the `#{scope}` scope)" : ""
+        "This token isn't allowed to do that#{needs}. Run `tinylinks login` for a full access token."
+      when "not_found"
+        "Not found."
+      when "invalid_request"
+        "The server rejected the request."
+      when "invalid_scope"
+        "The server rejected the requested scopes."
+      else
+        error.message
+      end
+    end
 
     def client
       @client ||= begin
