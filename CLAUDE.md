@@ -14,7 +14,7 @@ Ruby CLI gem for the TinyLinks bookmarking API (`https://links.pati.to/api/v1/`)
 - **Install deps:** `bundle install`
 - **Try the CLI:** `bundle exec tinylinks <command>`
 
-Ruby 4.0.2 managed via mise (`mise.toml`).
+Ruby 4.0.6 managed via mise (`mise.toml`).
 
 ## Architecture
 
